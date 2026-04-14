@@ -1,0 +1,53 @@
+# NotebookLM — Docker Compose
+# Tek komutla tüm servisleri ayağa kaldırır: app + qdrant
+# Kullanım: docker-compose up -d
+
+version: "3.8"
+
+services:
+  # Qdrant Vektör Veritabanı
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: notebooklm-qdrant
+    ports:
+      - "6333:6333"   # REST API
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:-}
+    restart: unless-stopped
+
+  # FastAPI Backend
+  backend:
+    build: .
+    container_name: notebooklm-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./.env:/app/.env:ro
+    depends_on:
+      - qdrant
+    environment:
+      - QDRANT_URL=http://qdrant
+      - QDRANT_PORT=6333
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  # Streamlit Frontend
+  frontend:
+    build: .
+    container_name: notebooklm-frontend
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+    environment:
+      - API_URL=http://backend:8000/api
+    restart: unless-stopped
+    command: streamlit run frontend/streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+
+volumes:
+  qdrant_data:
+    driver: local
